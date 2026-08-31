@@ -138,11 +138,16 @@ NO_DETAILED_CHUNKING_STATUSES = {CALL_STATUS_EMPTY, CALL_STATUS_VOICEMAIL}
 # Embeddings (embeddings/embedding_model.py)
 # ---------------------------------------------------------------------------
 EMBEDDING_MODEL_NAME = "BAAI/bge-m3"
-EMBEDDING_DEVICE = "cuda"  # "cpu" si pas de GPU disponible
+EMBEDDING_DEVICE = "cpu"
 EMBEDDING_BATCH_SIZE = 16
 # BGE-M3 recommande un préfixe pour les requêtes de recherche (pas pour les
 # documents indexés) afin d'améliorer la qualité du retrieval asymétrique.
 EMBEDDING_QUERY_PREFIX = ""  # BGE-M3 n'a pas besoin de préfixe, contrairement à BGE v1.5
+# Sauvegarde progressive : après combien de chunks traités on écrit sur
+# disque, pour pouvoir reprendre là où on s'était arrêté si le script est
+# interrompu plutôt que de tout reperdre après potentiellement des heures
+# de calcul sur 4000+ appels.
+EMBEDDING_CHECKPOINT_EVERY = 200
 
 # ---------------------------------------------------------------------------
 # Vectorstore (vectorstore/qdrant.py) — mode local, fichier sur disque
@@ -157,7 +162,29 @@ QDRANT_DISTANCE = "cosine"  # cohérent avec normalize_embeddings=True côté em
 OLLAMA_MODEL = "mistral"
 OLLAMA_BASE_URL = "http://localhost:11434"
 OLLAMA_TEMPERATURE = 0.2   # bas -> réponses factuelles et reproductibles, pas créatives
-OLLAMA_TIMEOUT_SECONDS = 240
+OLLAMA_TIMEOUT_SECONDS = 120
+
+# Bascule entre génération locale (Ollama) et API gratuite (Groq).
+# "ollama" -> local, gratuit, données jamais envoyées à un tiers, mais lent sur CPU
+# "groq"   -> API gratuite (aucune carte bancaire requise), rapide (LPU), quota limité
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "ollama")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")  # llama-3.3-70b-versatile déprécié par Groq
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+GROQ_TIMEOUT_SECONDS = 60
+# Quota gratuit Groq : 30 requêtes/minute. On se fixe une marge en dessous
+# (28) pour absorber les petites imprécisions de timing sans jamais taper
+# le vrai plafond côté serveur.
+GROQ_RATE_LIMIT_RPM = 28
+GROQ_MAX_RETRIES = 5
+# openai/gpt-oss-120b sur le tier gratuit : ~8000 tokens/minute, une limite
+# bien plus contraignante que les 30 requêtes/minute pour des prompts longs
+# (transcriptions d'appels). On se garde une marge de sécurité en dessous.
+GROQ_TPM_LIMIT = 7000
+# Plafonne la taille de la réponse générée : réduit la consommation de
+# tokens ET rend le budget TPM prévisible (sinon on ne connaît la vraie
+# taille de la réponse qu'après coup).
+GROQ_MAX_OUTPUT_TOKENS = 500
 
 # ---------------------------------------------------------------------------
 # Évaluation (evaluation/ragas_eval.py) — évaluateur maison, sans ragas
